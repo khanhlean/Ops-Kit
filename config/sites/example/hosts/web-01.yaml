@@ -1,0 +1,9 @@
+# hostname must equal `hostname` on the target machine.
+profile: web
+hostname: web-01
+timezone: UTC
+services: [cron]      # systemd units that must be active
+disk_warn: 85
+# Enable a job when the host is ready, for example:
+# jobs:
+#   system: {enabled: true}          # journal vacuum, apt clean

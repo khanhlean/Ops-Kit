@@ -1,0 +1,19 @@
+# Inventory first. Enable each writer only after its former owner is retired.
+mode: observe
+org: Acme
+namespace: acme-ops
+components:
+  monitoring:
+    config_dir: /etc/acme/monitoring
+    data_dir: /var/lib/acme-monitoring
+    env_file: /etc/acme/monitoring.env
+    smtp: {name: Acme Monitor}
+  ai_guard:
+    guard_path: /usr/local/lib/acme/ai-guard.py
+    config_dir: /etc/acme
+# Odoo on this site: values the neutral core leaves empty.
+http_path: /web/health
+monitoring: {loki_job: odoo}
+legacy_markers:
+  - {match: old-weekly-cleanup, jobs: [system, docker]}
+  - {match: cleanup-wkhtmltopdf, jobs: [pdf]}

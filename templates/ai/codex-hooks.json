@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {"type": "command", "command": "@@guard@@ --format codex", "timeout": 10, "statusMessage": "ai-guard"}
+        ]
+      }
+    ]
+  }
+}

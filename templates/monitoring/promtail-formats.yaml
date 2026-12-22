@@ -1,0 +1,32 @@
+# Promtail pipeline per log format. HOST = components.monitoring.log_timezone; Odoo and the runner always log UTC.
+odoo:
+  - multiline: {firstline: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}', max_wait_time: 3s}
+  - regex: {expression: '^(?P<log_time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) (?P<pid>\d+) (?P<level>[A-Z]+) (?P<db>\S+) (?P<module>[^:]+): (?P<message>.*)$'}
+  - timestamp: {source: log_time, format: '2006-01-02 15:04:05,000', location: UTC}
+  - template: {source: level, template: '{{ ToLower .Value }}'}
+  - labels: {level: null, module: null, db: null}
+postgresql:
+  - multiline: {firstline: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', max_wait_time: 3s}
+  - regex: {expression: '^(?P<log_time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.?\d*) (UTC|[+-]\d{2}) (\[(?P<pid>\d+)\] )?(\S*@\S* )?(?P<level>[A-Z]+):  (?P<message>.*)$'}
+  - timestamp: {source: log_time, format: '2006-01-02 15:04:05.000', location: HOST}
+  - template: {source: level, template: '{{ ToLower .Value }}'}
+  - labels: {level: null}
+nginx_access:
+  - regex: {expression: '\[(?P<log_time>\d{2}/\w{3}/\d{4}:\d{2}:\d{2}:\d{2} \+\d{4})\]'}
+  - timestamp: {source: log_time, format: '02/Jan/2006:15:04:05 -0700'}
+nginx_error:
+  - regex: {expression: '^(?P<log_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\]'}
+  - timestamp: {source: log_time, format: '2006/01/02 15:04:05', location: HOST}
+  - template: {source: level, template: '{{ ToLower .Value }}'}
+  - labels: {level: null}
+# Shell scripts that log '%F %T message': one entry per timestamped line, host clock.
+timestamped:
+  - multiline: {firstline: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ', max_wait_time: 3s}
+  - regex: {expression: '^(?P<log_time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) '}
+  - timestamp: {source: log_time, format: '2006-01-02 15:04:05', location: HOST}
+# GitHub Actions self-hosted runner _diag/Runner_*.log: keep only job results, label result.
+gh_runner:
+  - match: {selector: '{job=~".+"} !~ "completed with result"', action: drop}
+  - regex: {expression: '^\[(?P<log_time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})Z INFO Terminal\] WRITE LINE: .*Job (?P<ci_job>.+) completed with result: (?P<result>\w+)'}
+  - timestamp: {source: log_time, format: '2006-01-02 15:04:05', location: UTC}
+  - labels: {result: null}

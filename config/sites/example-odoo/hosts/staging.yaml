@@ -1,0 +1,37 @@
+# Example: a test server that ships metrics and logs to production and watches it from outside.
+profile: staging
+hostname: staging-01
+services: [odoo, docker, cron, 'postgresql@14-main']
+http_port: 8069
+legacy_cron: [/etc/cron.d/old-maintenance]
+postgres_ports: [5432]
+monitoring: {publish: true}   # health metrics go out through vmagent
+jobs:
+  docker:
+    enabled: true
+    repository: odoo-runtime
+    env_file: /etc/odoo-docker.env
+    image_keys: [ODOO_IMAGE, ODOO_TEST_IMAGE]
+    lock: /run/odoo-image-build.lock
+components:
+  monitoring:
+    enabled: true
+    remote:
+      metrics_url: https://monitor.example.com/api/v1/write
+      logs_url: https://monitor.example.com/loki/api/v1/push
+      username: staging
+      password_file: /etc/acme/monitoring-push.pass
+    log_timezone: Asia/Ho_Chi_Minh
+    logs:
+      - {job: odoo-staging, path: /opt/odoo-staging/logs/odoo.log, format: odoo, labels: {app: odoo}}
+      - {job: postgresql-staging, path: '/var/log/postgresql/*.log', format: postgresql, labels: {app: postgresql}}
+      - {job: nginx-staging, path: '/var/log/nginx/*error*.log', format: nginx_error, labels: {app: nginx, level: error}}
+      - {job: ci, path: '/home/ci/actions-runner/_diag/Runner_*.log', format: gh_runner}
+  files:
+    - {template: tasks/prod-watch.py, path: /usr/local/lib/acme/prod-watch.py, mode: '0750', secrets: [/etc/acme/prod-watch.env],
+       vars: {urls: 'https://erp.example.com/web/health,https://monitor.example.com/api/health', state: /var/lib/acme-ops/prod-watch.json,
+              env_file: /etc/acme/prod-watch.env, smtp_host: smtp.example.com, smtp_port: '465', smtp_user: bot@example.com,
+              mail_from: bot@example.com, mail_to: oncall@example.com}}
+  units:
+    - {name: prod-watch, description: Watch production from staging (mail on down and recovery), calendar: '*:*:00',
+       exec: [/usr/bin/python3, /usr/local/lib/acme/prod-watch.py], timeout: 120}

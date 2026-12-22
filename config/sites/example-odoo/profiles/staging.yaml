@@ -1,0 +1,25 @@
+# Test server: every cleanup job may run.
+mode: manage
+timezone: Asia/Ho_Chi_Minh
+jobs:
+  system: {enabled: true}
+  ide: {enabled: true}
+  pdf: {enabled: true, user: odoo}
+  tmp: {enabled: true, prefix: odoo-check}
+org: Acme
+namespace: acme-ops
+components:
+  monitoring:
+    config_dir: /etc/acme/monitoring
+    data_dir: /var/lib/acme-monitoring
+    env_file: /etc/acme/monitoring.env
+    smtp: {name: Acme Monitor}
+  ai_guard:
+    guard_path: /usr/local/lib/acme/ai-guard.py
+    config_dir: /etc/acme
+# Odoo on this site: values the neutral core leaves empty.
+http_path: /web/health
+monitoring: {loki_job: odoo}
+legacy_markers:
+  - {match: old-weekly-cleanup, jobs: [system, docker]}
+  - {match: cleanup-wkhtmltopdf, jobs: [pdf]}

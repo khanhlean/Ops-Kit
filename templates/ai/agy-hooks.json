@@ -1,0 +1,12 @@
+{
+  "@@name@@": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "@@guard@@ --format agy", "timeout": 10}
+        ]
+      }
+    ]
+  }
+}

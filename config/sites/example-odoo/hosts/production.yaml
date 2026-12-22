@@ -1,0 +1,104 @@
+# Example: one production server with Odoo, PostgreSQL, nginx and the central monitoring stack.
+profile: production
+hostname: prod-01
+services: [odoo, 'postgresql@14-main', nginx, docker, cron]
+http_port: 8069
+postgres_ports: [5432]
+postgres_stats: true
+cert_directory: /etc/letsencrypt/live
+check_certbot: true
+certbot_unit: snap.certbot.renew.service
+backup_directory: /opt/odoo-prod/backups
+backup_glob: 'odoo_*.zip'
+monitoring: {grafana: 3000, victoria: 8428, loki: 3100, publish: true}
+mode: manage
+jobs:
+  pdf: {enabled: true, user: odoo}
+  system: {enabled: true}
+  ide: {enabled: true}
+components:
+  monitoring:
+    enabled: true
+    display_timezone: Asia/Ho_Chi_Minh
+    grafana_url: https://monitor.example.com
+    servers:
+      - name: Production
+        host: production
+        apps: [{prefix: odoo, label: Odoo, kind: basic}, {unit: odoo-legacy.service, label: Odoo legacy, kind: service}]
+        hide_apps: [demo]
+      - name: Staging
+        host: staging
+        mail: false            # test server: only outages longer than 5 minutes mail (rule below)
+        apps: [{prefix: odoo, label: Odoo, kind: basic}]
+    alert_receiver: On-call
+    alerts:
+      - uid: odoo-down
+        title: Odoo service down
+        source: metrics
+        expr: 'node_systemd_unit_state{name="odoo.service",state="active",host="production"}'
+        op: lt
+        threshold: 1
+        for: 1m
+        severity: critical
+        summary: Odoo is down on Production
+        description: odoo.service has not been active for 1 minute.
+      - uid: staging-odoo-down
+        title: Staging Odoo down over 5 minutes
+        source: metrics
+        expr: 'node_systemd_unit_state{name="odoo.service",state="active",host="staging"}'
+        op: lt
+        threshold: 1
+        for: 5m
+        severity: warning
+        summary: Odoo on Staging has been down for more than 5 minutes
+        description: Run `systemctl status odoo` on Staging.
+      - uid: disk-85
+        title: Disk / over 85%
+        source: metrics
+        expr: 'max by (host) (100 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100)'
+        op: gt
+        threshold: 85
+        for: 5m
+        severity: critical
+        summary: "Disk / is over 85% on {{ $labels.host }}"
+        description: Free up space or grow the disk.
+      - uid: nginx-5xx
+        title: Nginx 5xx over 20 in 5m
+        source: logs
+        expr: 'sum(count_over_time({app="nginx",host="production"} |~ "\" 5[0-9][0-9] " [5m]))'
+        op: gt
+        threshold: 20
+        for: 0s
+        severity: critical
+        summary: More than 20 5xx responses in 5 minutes on Production
+        description: Check the nginx and Odoo logs.
+    smtp: {host: 'smtp.example.com:465', user: bot@example.com, from: bot@example.com}
+    nginx_status: http://127.0.0.1:8080/stub_status
+    postgres:
+      # Peer auth over the socket as OS user postgres_exporter: no password anywhere.
+      - {job: postgres_exporter, exporter_port: 9000, port: 5432, socket_uid: 996}
+    scrape:
+      - {job: odoo, target: '127.0.0.1:9109'}
+    logs:
+      - {job: odoo, path: /opt/odoo-prod/logs/odoo.log, format: odoo, labels: {app: odoo}}
+      - {job: postgresql, path: '/var/log/postgresql/*.log', format: postgresql, labels: {app: postgresql}}
+      - {job: nginx, path: '/var/log/nginx/*access*.log', format: nginx_access, labels: {app: nginx, level: info}}
+      - {job: nginx, path: '/var/log/nginx/*error*.log', format: nginx_error, labels: {app: nginx, level: error}}
+  ai_guard:
+    enabled: true
+    users: ['*']
+    prod_services: [odoo, odoo-legacy]
+    prod_branch: release
+    prod_db: odoo_prod
+    prod_root: /opt/odoo-prod
+    docker_env: /etc/odoo-docker.env
+    secret_files: [odoo.conf]
+    deploy_commands: [deploy-odoo.sh]
+  files:
+    - {template: nginx/stub-status.conf, path: /etc/nginx/conf.d/stub-status.conf, vars: {port: '8080'}}
+    - {template: odoo/exporter-basic.py, path: /usr/local/lib/acme/odoo-exporter.py, mode: '0755', restart: odoo-exporter,
+       vars: {prefix: odoo, label: Acme, port: '9109', unit: odoo.service, http_port: '8069', websocket_port: '8072',
+              odoo_bin: /opt/odoo-prod/odoo/odoo-bin, workers: '4', filestore: /opt/odoo-prod/data/filestore}}
+  units:
+    - {name: odoo-exporter, description: Odoo Prometheus exporter (127.0.0.1:9109), restart: true, after: [odoo.service], memory_max: 128M, restart_sec: 5,
+       exec: [/usr/bin/python3, /usr/local/lib/acme/odoo-exporter.py]}

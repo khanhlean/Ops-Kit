@@ -1,0 +1,16 @@
+[project]
+name = "opskit"
+version = "0.1.0"
+description = "Linux server maintenance as code: one CLI, one YAML per host, one reproducible zipapp per host"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+# Templates are host scripts with @@placeholders@@, not valid Python until rendered.
+extend-exclude = ["templates"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

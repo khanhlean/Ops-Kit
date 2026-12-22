@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|NotebookEdit|Read|Grep",
+        "hooks": [
+          {"type": "command", "command": "@@guard@@ --format claude", "timeout": 10, "onFailure": "block"}
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# Start every new host in observe mode: only the health timer runs.
+# Switch to `mode: manage` and enable jobs one at a time once the old cron owner is gone.
+mode: observe
+org: ''               # shown in unit descriptions, reports and dashboards
+namespace: opskit     # /usr/local/lib/opskit, /var/lib/opskit, units opskit-*
