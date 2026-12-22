@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -84,6 +85,48 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(apply_from(self.root / self.root.name), {"changed": {}})
         with lock(self.root / "switch.lock"), self.assertRaises(BlockingIOError):
             apply_from(self.root / self.root.name)
+
+    def private_config(self):
+        """A site kept in another folder (a private repository), with a template of its own."""
+        site = self.project / "private/acme"
+        for d in ("hosts", "profiles", "templates/tasks"):
+            (site / d).mkdir(parents=True)
+        (site / "profiles/web.yaml").write_text("mode: observe\n")
+        (site / "templates/tasks/hello.sh").write_text("#!/bin/bash\necho @@name@@\n")
+        (site / "hosts/web.yaml").write_text(
+            f"profile: web\nhostname: {socket.gethostname()}\ncomponents:\n  files:\n"
+            "    - {template: tasks/hello.sh, path: /usr/local/bin/hello.sh, vars: {name: web}}\n"
+            "    - {template: nginx/stub-status.conf, path: /etc/nginx/x.conf, vars: {port: '8080'}}\n"
+        )
+        return self.project / "private"
+
+    def test_config_dir_outside_the_repository(self):
+        sites, repo = self.private_config(), Path.cwd()
+        r = subprocess.run(
+            [sys.executable, repo / "build.py", "--config-dir", "private", "acme/web"],
+            capture_output=True,
+            cwd=self.project,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        p = self.project / "dist/opskit-acme-web.pyz"
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual(z.read("files/usr/local/bin/hello.sh"), b"#!/bin/bash\necho web\n")
+            self.assertIn(b"127.0.0.1:8080", z.read("files/etc/nginx/x.conf"))  # built-in template
+            for name in z.namelist():  # the path on the build machine stays out of the artifact
+                self.assertNotIn(str(sites).encode(), z.read(name))
+        cli = [sys.executable, "-m", "opskit", "--config-dir", sites, "--host", "acme/web"]
+        r = subprocess.run([*cli, "files"], capture_output=True, cwd=repo, text=True)
+        self.assertIn("/usr/local/bin/hello.sh", r.stdout, r.stderr)
+        r = subprocess.run([p, "--config-dir", sites, "plan"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+
+    def test_site_template_cannot_replace_a_built_in_one(self):
+        sites = self.private_config()
+        (sites / "acme/templates/nginx").mkdir()
+        (sites / "acme/templates/nginx/stub-status.conf").write_text("@@port@@")
+        with self.assertRaisesRegex(ValueError, "built-in"):
+            build(Path.cwd(), "acme/web", self.project / "dist", sites)
 
     def test_standalone_without_site_packages(self):
         p, key = self.package()

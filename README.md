@@ -1,8 +1,8 @@
-# opskit
+# Opskit
 
 Linux server maintenance as code: one CLI, one YAML file per host, one self-contained artifact per host.
 
-opskit replaces ad-hoc cron scripts (disk cleanup, Docker image pruning, stale processes, health checks, monitoring stack, AI-agent guard rails) with reviewed configuration. A build step merges the configuration and bundles it with the code into a single Python zipapp. The target machine needs only Python 3.10+ and systemd: no pip, no checkout, no agent.
+Opskit replaces ad-hoc cron scripts (disk cleanup, Docker image pruning, stale processes, health checks, monitoring stack, AI-agent guard rails) with reviewed configuration. A build step merges the configuration and bundles it with the code into a single Python zipapp. The target machine needs only Python 3.10+ and systemd: no pip, no checkout, no agent.
 
 ## Why
 
@@ -44,11 +44,27 @@ sudo /usr/local/lib/opskit/opskit doctor
 
 The host now runs in `observe` mode. To let it clean up, set `mode: manage`, enable one job, rebuild and upgrade.
 
-> Your site files describe real servers (hostnames, paths, alert addresses). Keep them in a private clone or fork, not in a public one.
+## Keep your configuration private
+
+Your site files describe real servers (hostnames, paths, alert addresses). Keep them in a separate private repository and point the build at it:
+
+```text
+my-servers/                  # private repository
+  mysite/
+    profiles/web.yaml
+    hosts/web-01.yaml
+    templates/tasks/my-script.sh   # optional: your own templates for components.files
+```
+
+```bash
+.venv/bin/python build.py --config-dir ../my-servers mysite/web-01
+```
+
+Do not use GitHub's Fork button for this: a fork of a public repository is always public.
 
 ## Several servers
 
-Add one file per server under `config/sites/mysite/hosts/`, share policy through a profile, and build each target:
+Add one file per server under `mysite/hosts/`, share policy through a profile, and build each target:
 
 ```bash
 .venv/bin/python build.py mysite/web-01
@@ -73,9 +89,10 @@ If schedules or jobs changed, render and install the units again. `rollback` swi
 ```text
 config/
   defaults.yaml              # every key, with neutral defaults
-  sites/<site>/
+  sites/<site>/              # or <config-dir>/<site>/
     profiles/<profile>.yaml  # policy for a group of machines (observe/manage, jobs on)
     hosts/<host>.yaml        # one machine: hostname, services, ports, paths, thresholds
+    templates/<group>/<file> # optional: templates of this site only
 ```
 
 Overlay order is defaults → profile → host. Maps merge recursively, lists replace. A site is one company or environment. Keep secrets out of YAML: files that need them (SMTP password, basic-auth) are created by hand on the host with mode 600, and `doctor` reports them when missing.

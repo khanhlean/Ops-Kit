@@ -477,9 +477,13 @@ SAFE_ARG = re.compile(r"[A-Za-z0-9 _./:@=,+-]+")
 UNIT = r"[a-z0-9][a-z0-9_.-]{0,60}"
 
 
-def fill(name, values, safe=SAFE_VALUE):
+def fill(name, values, safe=SAFE_VALUE, own=None):
     """@@var@@ placeholders: every placeholder needs a value and every value must be used."""
-    body = (TEMPLATES / name).read_text()
+    source = TEMPLATES / name
+    if own and (own / name).is_file():
+        require(not source.exists(), f"{name}: a built-in template has this name, choose another")
+        source = own / name
+    body = source.read_text()
     used = set(VAR.findall(body))
     require(used == set(values), f"{name}: vars {sorted(used ^ set(values))} missing or unused")
     for k, v in values.items():
@@ -489,7 +493,7 @@ def fill(name, values, safe=SAFE_VALUE):
     return VAR.sub(lambda m: values[m.group(1)], body)
 
 
-def managed_files(c):
+def managed_files(c, own=None):
     """components.files: [{template, path, mode: '0755', vars: {}, restart: <unit or ''>, secrets: []}]
     -> ({path: (body, mode, group)}, [secret files the template reads, root 600 on the host])"""
     out, secrets = {}, []
@@ -506,7 +510,7 @@ def managed_files(c):
         require(not f["restart"] or re.fullmatch(UNIT, f["restart"]), "invalid restart unit")
         require(f["path"] not in out, "duplicate managed path")
         out[f["path"]] = (
-            fill(f["template"], f["vars"]),
+            fill(f["template"], f["vars"], own=own),
             int(f["mode"], 8),
             "unit:" + f["restart"] if f["restart"] else "file",
         )
@@ -713,8 +717,9 @@ def ai_guard(c):
     return files, users
 
 
-def render(c):
-    """{path: {content, mode, restart}} plus dirs/secrets/commands for every enabled component."""
+def render(c, own=None):
+    """{path: {content, mode, restart}} plus dirs/secrets/commands for every enabled component.
+    own: the site's templates/ folder, looked up next to the built-in ones."""
     out = {"files": {}, "dirs": {}, "secrets": [], "commands": {}, "users": []}
 
     def add(files):
@@ -731,7 +736,7 @@ def render(c):
     if c["components"]["ai_guard"]["enabled"]:
         guard_files, out["users"] = ai_guard(c)
         add(guard_files)
-    file_out, file_secrets = managed_files(c)
+    file_out, file_secrets = managed_files(c, own)
     add(file_out)
     out["secrets"] += file_secrets
     unit_files, unit_commands = managed_units(c)
@@ -743,8 +748,8 @@ def render(c):
     return out
 
 
-def manifest(c):
-    r = render(c)
+def manifest(c, own=None):
+    r = render(c, own)
     meta = {
         "files": {p: {"mode": f["mode"], "restart": f["restart"]} for p, f in r["files"].items()},
         "dirs": r["dirs"],

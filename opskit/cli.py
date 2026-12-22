@@ -17,6 +17,7 @@ from .units import unit_drift, units
 def parser():
     p = argparse.ArgumentParser(prog="opskit")
     p.add_argument("--host", help="<site>/<host> YAML, development only")
+    p.add_argument("--config-dir", type=Path, help="folder with your sites, default config/sites")
     p.add_argument("--state", type=Path, help="default /var/lib/<namespace>")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in [
@@ -48,7 +49,7 @@ def parser():
 
 def configuration(args):
     if zipfile.is_zipfile(sys.argv[0]):
-        if args.host:
+        if args.host or args.config_dir:
             raise ValueError("artifact is bound to one host")
         with zipfile.ZipFile(sys.argv[0]) as z:
             return json.loads(z.read("host.json"))
@@ -56,14 +57,20 @@ def configuration(args):
 
     if not args.host:
         raise ValueError("choose --host")
-    site, _, host = args.host.partition("/")
-    return load(Path(__file__).resolve().parents[1] / "config/sites" / site, host)
+    return load(site_folder(args), args.host.partition("/")[2])
 
 
-def dev_bundle(c):
+def site_folder(args):
+    from .config import name
+
+    sites = args.config_dir or Path(__file__).resolve().parents[1] / "config/sites"
+    return sites / name(args.host.partition("/")[0])
+
+
+def dev_bundle(args, c):
     from .components import manifest
 
-    meta, blobs = manifest(c)
+    meta, blobs = manifest(c, site_folder(args) / "templates")
     return json.loads(meta), blobs
 
 
@@ -87,7 +94,7 @@ def dispatch(a, c, root):
         from . import files
 
         meta, blobs = files.expand(
-            *(files.bundle() if zipfile.is_zipfile(sys.argv[0]) else dev_bundle(c))
+            *(files.bundle() if zipfile.is_zipfile(sys.argv[0]) else dev_bundle(a, c))
         )
         if a.action == "apply":
             if os.geteuid() != 0:

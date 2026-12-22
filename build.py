@@ -11,15 +11,16 @@ from opskit.config import load, name
 from opskit.release import atomic, digest
 
 
-def build(root, target, out):
-    """target = <site>/<host>, read from config/sites/<site>/hosts/<host>.yaml."""
+def build(root, target, out, sites=None):
+    """target = <site>/<host>, read from <sites>/<site>/hosts/<host>.yaml."""
     site, _, host = target.partition("/")
-    config = load(root / "config/sites" / name(site), host)
+    folder = (sites or root / "config/sites") / name(site)
+    config = load(folder, host)
     items = {
         "host.json": json.dumps(config, sort_keys=True).encode(),
         "__main__.py": b"from opskit.cli import main\nraise SystemExit(main())\n",
     }
-    meta, blobs = manifest(config)
+    meta, blobs = manifest(config, folder / "templates")
     if blobs:
         items["files.json"] = meta
         items.update({"files" + p: body for p, body in sorted(blobs.items())})
@@ -46,6 +47,9 @@ def build(root, target, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("target", help="<site>/<host>, e.g. example/web-01")
+    parser.add_argument(
+        "--config-dir", type=Path, help="folder with your sites, default config/sites"
+    )
     args = parser.parse_args()
-    p, h = build(Path(__file__).resolve().parent, args.target, Path("dist"))
+    p, h = build(Path(__file__).resolve().parent, args.target, Path("dist"), args.config_dir)
     print(h, p)

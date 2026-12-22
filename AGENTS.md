@@ -19,6 +19,8 @@ First question: *does every machine need it, or just one?*
 
 Application support is optional: Odoo lives in `templates/odoo/`, the `odoo` log format and the `apps` of a monitored server. A host that does not name it gets none of it. The core must keep working for a server with no Odoo, PostgreSQL or nginx.
 
+Real servers belong in a private folder outside this repository (`build.py --config-dir DIR <site>/<host>`), with their own `templates/` when needed. A site template may not reuse the name of a built-in one.
+
 ## Invariants
 
 - YAML is data: no shell commands, no interpolation. An unknown key or wrong type makes `load()` fail.
