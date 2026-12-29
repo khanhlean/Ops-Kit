@@ -20,6 +20,10 @@ jobs:
   pdf: {enabled: false, calendar: '*-*-* *:0/5:00', user: '', term_seconds: 300, kill_seconds: 600}
   tmp: {enabled: false, calendar: '*-*-* 04:15:00', directory: /tmp, prefix: '', days: 3, limit: 20}
   runner: {enabled: false, calendar: '*-*-* 03,15:50:00', user: gh-runner, repositories: [], min_mb: 1000}
+  # Deletes files and folders directly inside each path once nothing in them changed for `days`.
+  # paths: [{path: /srv/backups, days: 14, keep: 3}]; keep (optional) = newest entries never deleted,
+  # match (optional) = name pattern such as '*.log.gz'; other names are never touched.
+  retention: {enabled: false, calendar: '*-*-* 04:30:00', limit: 100, paths: []}
 
 cert_directory: ''
 cert_days: 14

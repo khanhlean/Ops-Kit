@@ -63,6 +63,31 @@ def path(s):
     )
 
 
+SYSTEM_ROOTS = {"bin", "boot", "dev", "etc", "lib", "lib64", "proc", "run", "sbin", "sys", "usr"}
+
+
+def retention_entry(e):
+    require(
+        isinstance(e, dict) and {"path", "days"} <= set(e) <= {"path", "days", "keep", "match"},
+        "retention.paths: {path, days, keep, match}",
+    )
+    path(e["path"])
+    parts = Path(e["path"]).parts[1:]
+    # Too broad: a top-level folder, a whole home folder, or anything of the system.
+    require(
+        len(parts) >= (3 if parts[:1] == ("home",) else 2) and parts[0] not in SYSTEM_ROOTS,
+        f"retention path too broad or a system folder: {e['path']}",
+    )
+    require(type(e["days"]) is int and e["days"] > 0, "retention.days must be positive")
+    keep = e.get("keep", 0)
+    require(type(keep) is int and keep >= 0, "retention.keep must be 0 or more")
+    match = e.get("match", "*")
+    require(
+        isinstance(match, str) and match and "/" not in match,
+        "retention.match: a name pattern without /",
+    )
+
+
 DEFAULTS = Path(__file__).resolve().parents[1] / "config/defaults.yaml"
 
 
@@ -132,7 +157,8 @@ def load(root, host):
         "invalid threshold",
     )
     require(
-        set(c["jobs"]) == {"health", "system", "docker", "ide", "pdf", "runner", "tmp"},
+        set(c["jobs"])
+        == {"health", "system", "docker", "ide", "pdf", "retention", "runner", "tmp"},
         "unexpected job set",
     )
     for key, j in c["jobs"].items():
@@ -170,6 +196,11 @@ def load(root, host):
     require(jobs["tmp"]["directory"] != "/", "unsafe temp root")
     if jobs["tmp"]["enabled"]:
         require(re.fullmatch(r"[A-Za-z0-9_-]+", jobs["tmp"]["prefix"]), "tmp.prefix required")
+    r = jobs["retention"]
+    require(r["limit"] <= 1000, "unsafe retention")
+    for entry in r["paths"]:
+        retention_entry(entry)
+    require(not r["enabled"] or r["paths"], "retention needs paths")
     d = jobs["docker"]
     require(d["limit"] <= 50 and d["cache_threshold"] <= 100, "unsafe docker policy")
     if d["enabled"]:

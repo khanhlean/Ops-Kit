@@ -7,9 +7,11 @@ import pwd
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import docker
@@ -123,6 +125,65 @@ def tmp(j, apply):
     return {"directories": [p.name for p, _ in selected]}
 
 
+def scan(entry, device):
+    """Newest change and disk use of a file or tree. Links are not followed."""
+    st = entry.lstat()
+    newest, size = st.st_mtime, st.st_blocks * 512
+    if stat.S_ISDIR(st.st_mode):
+        if st.st_dev != device:
+            raise OSError("mount point")
+        for child in entry.iterdir():
+            child_newest, child_size = scan(child, device)
+            newest, size = max(newest, child_newest), size + child_size
+    return newest, size
+
+
+def retention(j, apply):
+    report, issues, left = {}, [], j["limit"]
+    for item in j["paths"]:
+        root = Path(item["path"])
+        try:
+            if root.resolve() != root or not root.is_dir():
+                raise OSError("not a real folder")
+            info = root.stat()
+            found, skipped = [], []
+            for p in root.iterdir():
+                if p.is_symlink() or not fnmatchcase(p.name, item.get("match", "*")):
+                    continue
+                try:
+                    found.append((*scan(p, info.st_dev), p))
+                except OSError:
+                    skipped.append(p.name)  # unreadable or a mount: never delete it
+        except OSError:
+            issues.append(f"unreadable: {root}")
+            continue
+        found.sort(reverse=True)
+        cutoff = time.time() - 86400 * item["days"]
+        old = [f for f in reversed(found[item.get("keep", 0) :]) if f[0] < cutoff]
+        selected, left = old[:left], max(0, left - len(old))
+        done = []
+        for newest, size, p in selected:
+            if apply:
+                try:
+                    if scan(p, info.st_dev)[0] != newest:
+                        continue  # changed since the scan
+                    # Never as root inside a user folder: delete as the folder owner.
+                    owner = pwd.getpwuid(info.st_uid).pw_name if info.st_uid else None
+                    command = ["rm", "-rf", "--one-file-system", "--", str(p)]
+                    run(*command, user=owner, timeout=600)
+                except (KeyError, OSError, RuntimeError, subprocess.TimeoutExpired):
+                    issues.append(f"not deleted: {p}")
+                    continue
+            done.append((p.name, size))
+        report[str(root)] = {
+            "delete": [n for n, _ in done],
+            "mb": round(sum(s for _, s in done) / 2**20, 1),
+            "waiting": len(old) - len(selected),
+            "skipped": skipped,
+        }
+    return {"paths": report, "issues": issues}
+
+
 def runner(j, apply):
     user = j["user"]
     uid = pwd.getpwnam(user).pw_uid
@@ -160,4 +221,5 @@ def perform(c, job, apply, protect):
             for cmd in commands:
                 run(*cmd, timeout=120)
         return {"commands": commands}
-    return {"ide": ide, "pdf": pdf, "tmp": tmp, "runner": runner}[job](j, apply)
+    jobs = {"ide": ide, "pdf": pdf, "retention": retention, "runner": runner, "tmp": tmp}
+    return jobs[job](j, apply)

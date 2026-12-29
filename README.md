@@ -121,7 +121,30 @@ Every key and its default is in [config/defaults.yaml](config/defaults.yaml).
 | `ide` | Removes old VS Code Server builds and extensions that nothing uses |
 | `runner` | Repacks large Git checkouts of an idle GitHub Actions runner |
 | `tmp` | Deletes old temporary folders with a given prefix |
+| `retention` | Deletes old files and folders inside the folders you list |
 | `pdf` | Stops `wkhtmltopdf` processes that hang (Odoo) |
+
+### Retention
+
+One job for every folder you want kept short. Add a line per folder:
+
+```yaml
+mode: manage
+jobs:
+  retention:
+    enabled: true
+    paths:
+      - {path: /home/alice/backups, days: 7, keep: 3}
+      - {path: /srv/app/exports, days: 30}
+      - {path: /var/log/app, days: 14, match: '*.log.gz'}
+```
+
+- It looks only at what sits directly inside `path`. A folder counts as old when nothing anywhere in it changed for `days`.
+- `match` limits the line to names that fit a shell pattern (default `*`). It is case-sensitive; other entries are never touched.
+- `keep` protects the newest matching entries whatever their age (default 0).
+- It deletes as the owner of `path`, skips links and mount points, and takes at most `limit` entries per run, oldest first.
+- It does not know about Git: do not point it at checkouts or worktrees that may hold uncommitted work.
+- Preview with `opskit cleanup retention`. Deleted data cannot be recovered.
 
 ## Optional parts
 
