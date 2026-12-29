@@ -145,6 +145,17 @@ jobs:
 - It deletes as the owner of `path`, skips links and mount points, and takes at most `limit` entries per run, oldest first.
 - It does not know about Git: do not point it at checkouts or worktrees that may hold uncommitted work.
 - Preview with `opskit cleanup retention`. Deleted data cannot be recovered.
+- It runs daily at 04:30 in the host's `timezone`. Set `calendar` to change the time and `limit` (default 100) to change the batch size.
+
+To switch it on for a host that is already installed: build, `upgrade`, then install its timer.
+
+```bash
+sudo /usr/local/lib/opskit/opskit upgrade /root/new.pyz --sha256 <sha256 printed by build>
+sudo /usr/local/lib/opskit/opskit render /root/opskit-units   # the folder must be new
+sudo sh -c 'install -m 0644 /root/opskit-units/opskit-* /etc/systemd/system/'
+sudo systemctl daemon-reload && sudo systemctl enable --now opskit-retention.timer
+sudo systemctl start opskit-retention.service   # optional: clean now instead of waiting
+```
 
 ## Optional parts
 
